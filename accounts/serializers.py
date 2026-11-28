@@ -15,12 +15,18 @@ class MeSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     # Admins create and manage auditor/technician accounts only (see DESIGN.md).
     role = serializers.ChoiceField(choices=MANAGED_ROLES)
-    password = serializers.CharField(write_only=True, required=False)
+    password = serializers.CharField(write_only=True, required=False, max_length=128)
 
     class Meta:
         model = User
         fields = ["id", "username", "role", "is_active", "password", "date_joined", "last_login"]
         read_only_fields = ["date_joined", "last_login"]
+
+    def validate_username(self, value):
+        # "Tech1" and "tech1" would look like the same person on every screen.
+        if self.instance is None and User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("A user with that username already exists.")
+        return value
 
     def validate_password(self, value):
         validate_password(value)
@@ -47,6 +53,6 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class SetPasswordSerializer(serializers.Serializer):
-    password = serializers.CharField()
+    password = serializers.CharField(max_length=128)
 
     validate_password = UserSerializer.validate_password

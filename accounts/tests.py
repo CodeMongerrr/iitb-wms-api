@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -21,6 +23,22 @@ class AuthTests(TestCase):
         res = APIClient().post("/api/auth/login/", {"username": "tech", "password": "nope"})
         self.assertEqual(res.status_code, 400)
         self.assertNotIn("token", res.json())
+
+    def test_non_object_body_is_a_bad_login_not_a_crash(self):
+        res = APIClient().post("/api/auth/login/", ["x"], format="json")
+        self.assertEqual(res.status_code, 400)
+
+    def test_forged_forwarded_for_does_not_reset_the_throttle(self):
+        from django.core.cache import cache
+        from accounts.views import LoginThrottle
+        cache.clear()
+        with mock.patch.object(LoginThrottle, "rate", "3/min"), mock.patch.object(LoginThrottle, "num_requests", 3, create=True):
+            codes = [
+                APIClient().post("/api/auth/login/", {"username": "tech", "password": "no"}, HTTP_X_FORWARDED_FOR=f"10.0.0.{i}").status_code
+                for i in range(5)
+            ]
+        cache.clear()
+        self.assertEqual(codes[-1], 429, codes)
 
     def test_logout_invalidates_token(self):
         token = APIClient().post("/api/auth/login/", {"username": "tech", "password": PW}).json()["token"]
@@ -56,8 +74,10 @@ class UserAdminTests(TestCase):
         self.assertEqual(self.create(role="admin").status_code, 400)  # admins are not created via API
         self.assertEqual(self.create(password="short").status_code, 400)
         self.assertEqual(self.create(password="has a space in it").status_code, 400)
+        self.assertEqual(self.create(password="x" * 129).status_code, 400)  # brief caps passwords at 128
         self.create()
         self.assertEqual(self.create().status_code, 400)  # duplicate username
+        self.assertEqual(self.create(username="NEWBIE").status_code, 400)  # same name, different case
 
     def test_change_role_reset_password_and_remove_access(self):
         uid = self.create().json()["id"]

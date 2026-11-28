@@ -29,7 +29,11 @@ class LoadSerializer(serializers.Serializer):
     location = serializers.CharField(max_length=2)
 
     def _code(self, value, label):
-        value = value.strip().upper()
+        # ASCII only, checked before upper-casing: "ß".upper() is "SS", which would change the code and its length.
+        value = value.strip()
+        if not value.isascii():
+            raise serializers.ValidationError(f"{label} may contain only letters, digits and hyphens.")
+        value = value.upper()
         if not CODE_RE.match(value):
             raise serializers.ValidationError(f"{label} may contain only letters, digits and hyphens.")
         return value

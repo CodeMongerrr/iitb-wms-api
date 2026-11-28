@@ -55,6 +55,9 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": os.environ.get("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
+            # Take the write lock when a transaction starts and wait for it, so two sessions
+            # unloading at once get one success and one 409 instead of "database is locked".
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
         }
     }
 
@@ -67,6 +70,9 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    # Throttles key on the client IP. Locally trust only REMOTE_ADDR, so a forged
+    # X-Forwarded-For cannot reset the login limit. Vercel's edge sets that header to the real client.
+    "NUM_PROXIES": 1 if os.environ.get("VERCEL") else 0,
 }
 
 LANGUAGE_CODE = "en-us"

@@ -26,9 +26,10 @@ class LoginThrottle(AnonRateThrottle):
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def login(request):
+    data = request.data if isinstance(request.data, dict) else {}  # a JSON list or string is just a bad login
     user = authenticate(
-        username=str(request.data.get("username", "")).strip(),
-        password=str(request.data.get("password", "")),
+        username=str(data.get("username", "")).strip(),
+        password=str(data.get("password", "")),
     )
     if user is None:  # wrong credentials and deactivated users look the same
         return Response({"detail": "Invalid username or password."}, status=status.HTTP_400_BAD_REQUEST)

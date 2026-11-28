@@ -13,6 +13,7 @@ from datetime import datetime, time, timedelta
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from accounts.models import User
 from warehouse.models import STORAGE_LOCATIONS, Operation, Pallet, Shuttle
@@ -48,10 +49,13 @@ class Command(BaseCommand):
                 self.stderr.write(f"EVAL_{role.upper()}_PASSWORD not set: {username} skipped")
                 continue
             user, created = User.objects.get_or_create(username=username)
+            changed = not user.check_password(password)
             user.role = role
             user.is_active = True
             user.set_password(password)
             user.save()
+            if changed:  # a new password ends old sessions, as the set-password endpoint does
+                Token.objects.filter(user=user).delete()
             self.stdout.write(f"{role} {username}: {'created' if created else 'updated'}")
 
     @transaction.atomic

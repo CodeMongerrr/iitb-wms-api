@@ -70,6 +70,7 @@ class LoadTests(TestCase):
             "quantity": load_body(quantity=0),
             "product_name": load_body(product_name="   "),
             "barcode": load_body(barcode="bad code!"),
+            "pallet_number": load_body(pallet_number="ß" * 40),  # upper-cases to 80 chars, past the column
         }
         for field, body in cases.items():
             res = self.client.post("/api/pallets/load/", body)
@@ -165,6 +166,19 @@ class SeedTests(TestCase):
         live = Pallet.objects.filter(status="stored").count()
         self.assertEqual(points[-1]["occupied"], live)  # today's point is the live map
         self.assertGreater(len({p["occupied"] for p in points}), 1)  # history actually varies
+
+    def test_reseed_with_new_password_ends_old_sessions(self):
+        from rest_framework.authtoken.models import Token
+        with mock.patch.dict("os.environ", self.env):
+            call_command("seed_demo", stdout=mock.MagicMock(), stderr=mock.MagicMock())
+        user = User.objects.get(username="demo_technician")
+        Token.objects.create(user=user)
+        with mock.patch.dict("os.environ", self.env):  # same password: sessions survive a repeat setup
+            call_command("seed_demo", stdout=mock.MagicMock(), stderr=mock.MagicMock())
+        self.assertTrue(Token.objects.filter(user=user).exists())
+        with mock.patch.dict("os.environ", {**self.env, "EVAL_TECHNICIAN_PASSWORD": "new-tech-pass-123"}):
+            call_command("seed_demo", stdout=mock.MagicMock(), stderr=mock.MagicMock())
+        self.assertFalse(Token.objects.filter(user=user).exists())
 
     def test_seed_without_passwords_creates_no_accounts(self):
         with mock.patch.dict("os.environ", {}, clear=True):
