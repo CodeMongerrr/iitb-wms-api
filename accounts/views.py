@@ -1,3 +1,5 @@
+import os
+
 from django.contrib.auth import authenticate
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -14,7 +16,10 @@ from .serializers import MeSerializer, SetPasswordSerializer, UserSerializer
 
 
 class LoginThrottle(AnonRateThrottle):
-    rate = "30/min"
+    """Slows password guessing per client IP. The Playwright suite logs in often, so
+    evaluation.json raises the limit; the hosted demo keeps the default."""
+
+    rate = os.environ.get("LOGIN_THROTTLE_RATE", "30/min")
 
 
 @api_view(["POST"])
