@@ -55,7 +55,7 @@ There is no destructive reset command. To start over locally, delete the SQLite 
 python manage.py test
 ```
 
-24 tests cover role enforcement, load validation, the database constraint that stops double booking, unload conflicts, the daily occupancy calculation, user administration and seed idempotency. Last run passed 24 of 24.
+27 tests cover role enforcement, load validation, the database constraint that stops double booking, unload conflicts, the daily occupancy calculation, user administration, seed idempotency and the fixes from the security review (login throttle, odd login bodies, non ASCII codes, case insensitive usernames). Last run passed 27 of 27.
 
 ## Hosted version (Vercel and Neon)
 
