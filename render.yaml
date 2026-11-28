@@ -1,0 +1,26 @@
+# Render blueprint for the hosted API (free web service). The database is an external
+# free Postgres (Neon), passed in as DATABASE_URL. Secrets are entered in the dashboard.
+services:
+  - type: web
+    name: iitb-wms-api
+    runtime: python
+    plan: free
+    healthCheckPath: /health/
+    buildCommand: pip install -r requirements.txt
+    # migrate + seed on every start: both are idempotent; seed only refreshes demo accounts.
+    startCommand: python manage.py migrate --noinput && python manage.py seed_demo && gunicorn config.wsgi --bind 0.0.0.0:$PORT --workers 2
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.3
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: EVAL_ADMIN_PASSWORD
+        sync: false
+      - key: EVAL_AUDITOR_PASSWORD
+        sync: false
+      - key: EVAL_TECHNICIAN_PASSWORD
+        sync: false
