@@ -6,7 +6,7 @@ Django REST Framework backend for the warehouse management take-home. The UI, th
 
 - Python 3.13 (tested on 3.13.3). Django 5.2 also supports 3.10 to 3.12.
 - SQLite locally, Postgres when `DATABASE_URL` is set.
-- The hosted demo runs a Cloudflare Worker port of this API, in `cloudflare/` (see below).
+- Hosted, this same Django app runs on Vercel's free Python runtime with a free Neon Postgres database (see below).
 
 ## Local setup
 
@@ -57,33 +57,30 @@ python manage.py test
 
 24 tests cover role enforcement, load validation, the database constraint that stops double booking, unload conflicts, the daily occupancy calculation, user administration and seed idempotency. Last run passed 24 of 24.
 
-## Hosted version (Cloudflare)
+## Hosted version (Vercel and Neon)
 
-The hosted API at https://iitb-wms-api.joshionchain.workers.dev is a Cloudflare Worker with a D1 (SQLite) database. Django does not run on Workers, so `cloudflare/` holds a TypeScript port of the same API.
+The hosted API at https://iitb-wms-api.vercel.app is this Django code, deployed to Vercel's free Python runtime (`vercel.json`), with a free Neon Postgres database in the same US West region.
 
-- Same routes, request bodies, JSON responses, status codes and error messages as the Django views, so the UI and the Playwright suite run unchanged against either one.
-- Same rules. `cloudflare/migrations/0001_initial.sql` has the same tables and the same partial unique indexes (one stored pallet per location, unique stored pallet number and barcode). Load writes the pallet and its operation in one D1 batch, which is a transaction. Unload uses the same conditional update, so two sessions racing get one success and one 409.
-- Same password format as Django (`pbkdf2_sha256`), with 100000 iterations because Workers cap PBKDF2 there.
-- One token per user, reused across logins, as DRF's authtoken does.
-- `cloudflare/seed.mjs` prints idempotent seed SQL with the same demo accounts, shuttle and 8 day history shape as `seed_demo`. The history comes from a fixed seed but a different random generator, so pallet numbers differ from a Django seed while the end of day counts match.
-- The login rate limit is counted per IP in D1.
-- The evaluator setup above uses Django only. The Worker is just for hosting.
+- `config/wsgi.py` exposes `app` for Vercel. Settings add Vercel's hostnames to `ALLOWED_HOSTS` and open one database connection per request, because serverless functions are short lived.
+- Production env values on Vercel are `DATABASE_URL`, `DJANGO_SECRET_KEY`, `CORS_ALLOWED_ORIGINS` and `LOGIN_THROTTLE_RATE`.
+- Migrations and `seed_demo` are run from a workstation against the Neon `DATABASE_URL`, with the hosted demo passwords in the `EVAL_*` variables. Both are safe to repeat.
+- Each request runs in a fresh or reused short-lived function, so the first request after a quiet period is slower (a cold start), and Neon's compute also sleeps when idle.
+- The login rate limit is held in memory, so each function instance counts separately. It still slows guessing, but less strictly than a single server.
+- Local evaluation is unchanged, SQLite and `runserver`.
 
-Deploy steps, from `cloudflare/`, with Wrangler 4 logged in.
+Deploy, from this folder, with the Vercel CLI signed in.
 
 ```bash
-npx wrangler d1 create iitb-wms                 # once, put the id in wrangler.toml
-npx wrangler d1 migrations apply iitb-wms --remote
-EVAL_ADMIN_PASSWORD=... EVAL_AUDITOR_PASSWORD=... EVAL_TECHNICIAN_PASSWORD=... node seed.mjs > seed.sql
-npx wrangler d1 execute iitb-wms --remote --file seed.sql
-npx wrangler deploy
+vercel link --project iitb-wms-api
+vercel env add DATABASE_URL production   # and the other three
+DATABASE_URL=... DJANGO_SECRET_KEY=... python manage.py migrate --noinput
+DATABASE_URL=... DJANGO_SECRET_KEY=... EVAL_ADMIN_PASSWORD=... EVAL_AUDITOR_PASSWORD=... EVAL_TECHNICIAN_PASSWORD=... python manage.py seed_demo
+vercel deploy --prod
 ```
-
-For local runs use `--local` in place of `--remote` and `npx wrangler dev --port 8787`. Allowed UI origins and the login rate are `[vars]` in `wrangler.toml`.
 
 ## Layout
 
 - `config/` holds settings and URL routes.
 - `accounts/` holds the user model with a `role` field, the role permission classes, login and admin user management.
 - `warehouse/` holds the pallet, operation and shuttle models, the load and unload rules in `services.py`, the views and the `seed_demo` command.
-- `cloudflare/` holds the Worker port used for hosting, with its D1 schema, seed script and `wrangler.toml`.
+- `vercel.json` deploys the app to Vercel for the hosted demo.

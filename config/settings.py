@@ -20,6 +20,8 @@ if not SECRET_KEY:
     SECRET_KEY = "local-dev-key-not-for-production"
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+# Vercel sets these to the deployment and production hostnames.
+ALLOWED_HOSTS += [os.environ[k] for k in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL") if os.environ.get(k)]
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 )
@@ -45,7 +47,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # Hosted: DATABASE_URL (Postgres). Local/evaluation: SQLite at SQLITE_PATH.
 if os.environ.get("DATABASE_URL"):
-    DATABASES = {"default": dj_database_url.config(conn_max_age=60, ssl_require=True)}
+    # Serverless functions are short lived, so they open a connection per request (Neon pools them).
+    conn_max_age = 0 if os.environ.get("VERCEL") else 60
+    DATABASES = {"default": dj_database_url.config(conn_max_age=conn_max_age, ssl_require=True)}
 else:
     DATABASES = {
         "default": {
