@@ -6,6 +6,7 @@ Django REST Framework backend for the warehouse management take-home. The UI, th
 
 - Python 3.13 (tested on 3.13.3). Django 5.2 also supports 3.10 to 3.12.
 - SQLite locally, Postgres when `DATABASE_URL` is set.
+- The hosted demo runs a Cloudflare Worker port of this API, in `cloudflare/` (see below).
 
 ## Local setup
 
@@ -56,15 +57,33 @@ python manage.py test
 
 24 tests cover role enforcement, load validation, the database constraint that stops double booking, unload conflicts, the daily occupancy calculation, user administration and seed idempotency. Last run passed 24 of 24.
 
-## Local and hosted differences
+## Hosted version (Cloudflare)
 
-- Local uses SQLite. The hosted API uses free Neon Postgres through `DATABASE_URL`, with the same migrations.
-- Hosted runs under gunicorn on Render's free plan (`render.yaml`). It sleeps after inactivity, so the first request can take up to a minute.
-- Hosted start runs `migrate` and `seed_demo` each time. That keeps demo passwords in sync with Render's env values and never adds duplicate data.
-- The login rate limit is stored in process memory, so each gunicorn worker counts separately.
+The hosted API at https://iitb-wms-api.joshionchain.workers.dev is a Cloudflare Worker with a D1 (SQLite) database. Django does not run on Workers, so `cloudflare/` holds a TypeScript port of the same API.
+
+- Same routes, request bodies, JSON responses, status codes and error messages as the Django views, so the UI and the Playwright suite run unchanged against either one.
+- Same rules. `cloudflare/migrations/0001_initial.sql` has the same tables and the same partial unique indexes (one stored pallet per location, unique stored pallet number and barcode). Load writes the pallet and its operation in one D1 batch, which is a transaction. Unload uses the same conditional update, so two sessions racing get one success and one 409.
+- Same password format as Django (`pbkdf2_sha256`), with 100000 iterations because Workers cap PBKDF2 there.
+- One token per user, reused across logins, as DRF's authtoken does.
+- `cloudflare/seed.mjs` prints idempotent seed SQL with the same demo accounts, shuttle and 8 day history shape as `seed_demo`. The history comes from a fixed seed but a different random generator, so pallet numbers differ from a Django seed while the end of day counts match.
+- The login rate limit is counted per IP in D1.
+- The evaluator setup above uses Django only. The Worker is just for hosting.
+
+Deploy steps, from `cloudflare/`, with Wrangler 4 logged in.
+
+```bash
+npx wrangler d1 create iitb-wms                 # once, put the id in wrangler.toml
+npx wrangler d1 migrations apply iitb-wms --remote
+EVAL_ADMIN_PASSWORD=... EVAL_AUDITOR_PASSWORD=... EVAL_TECHNICIAN_PASSWORD=... node seed.mjs > seed.sql
+npx wrangler d1 execute iitb-wms --remote --file seed.sql
+npx wrangler deploy
+```
+
+For local runs use `--local` in place of `--remote` and `npx wrangler dev --port 8787`. Allowed UI origins and the login rate are `[vars]` in `wrangler.toml`.
 
 ## Layout
 
 - `config/` holds settings and URL routes.
 - `accounts/` holds the user model with a `role` field, the role permission classes, login and admin user management.
 - `warehouse/` holds the pallet, operation and shuttle models, the load and unload rules in `services.py`, the views and the `seed_demo` command.
+- `cloudflare/` holds the Worker port used for hosting, with its D1 schema, seed script and `wrangler.toml`.
